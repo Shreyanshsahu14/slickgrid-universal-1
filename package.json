@@ -1,6 +1,6 @@
 {
   "name": "slickgrid-universal",
-  "private": true,
+  "version": "1.0.0",
   "license": "MIT",
   "author": "Ghislain B.",
   "homepage": "https://github.com/ghiscoding/slickgrid-universal",
@@ -10,6 +10,30 @@
   },
   "bugs": {
     "url": "https://github.com/ghiscoding/slickgrid-universal/issues"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "dist/**/*.d.ts.map",
+    "dist/styles",
+    "index.js",
+    "index.d.ts",
+    "dist/**/*.css",
+    "dist/**/*.scss",
+    "package.json",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "require": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
   },
   "scripts": {
     "docs:1": "// install the framework you want to use (ie: 'angular:install') or 'pnpm install' to install everything",
@@ -140,5 +164,8 @@
       "tmp": "^0.2.5",
       "vitest>vite": "npm:rolldown-vite@latest"
     }
+  },
+  "dependencies": {
+    "axios": "^1.12.2"
   }
 }

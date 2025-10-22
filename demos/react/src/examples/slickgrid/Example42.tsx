@@ -1,43 +1,57 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  type Column,
+  SlickgridReact,
+  SlickgridReactInstance,
+  Column,
+  GridOption,
   Filters,
   Formatters,
-  type GridOption,
-  type MultipleSelectOption,
   OperatorType,
-  SlickgridReact,
-  type SlickgridReactInstance,
-  type SliderRangeOption,
+  GridStateChange,
 } from 'slickgrid-react';
-
-import CustomPagerComponent from './Example42-Custom-Pager.js';
 
 const NB_ITEMS = 5000;
 
+/** Generate Random Data */
 function randomBetween(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1) + min);
 }
 
-const Example42: React.FC = () => {
-  const [columnDefinitions, setColumnDefinitions] = useState<Column[]>([]);
-  const [dataset] = useState<any[]>(loadData(NB_ITEMS));
-  const [pageSize, setPageSize] = useState(50);
-  const [gridOptions, setGridOptions] = useState<GridOption | undefined>(undefined);
-  const [hideSubTitle, setHideSubTitle] = useState(false);
+function loadData(itemCount: number): any[] {
+  const tempDataset: any[] = [];
+  for (let i = 0; i < itemCount; i++) {
+    const randomDuration = randomBetween(0, 365);
+    const randomPercent = randomBetween(0, 100);
+    const randomYear = new Date().getFullYear();
+    const randomMonth = randomBetween(0, 11);
+    const randomDay = randomBetween(1, 28);
 
-  const reactGridRef = useRef<SlickgridReactInstance | null>(null);
-
-  useEffect(() => {
-    defineGrid();
-  }, []);
-
-  function reactGridReady(reactGrid: SlickgridReactInstance) {
-    reactGridRef.current = reactGrid;
+    tempDataset.push({
+      id: i,
+      title: 'Task ' + i,
+      description: i % 5 ? 'desc ' + i : '',
+      duration: randomDuration,
+      percentComplete: randomPercent,
+      start: new Date(randomYear, randomMonth, randomDay),
+      finish: new Date(randomYear, randomMonth, randomDay + 7),
+      completed: randomPercent > 80,
+    });
   }
+  return tempDataset;
+}
 
-  function defineGrid() {
-    const columnDefinitions: Column[] = [
+const Example42_PerPageFilter: React.FC = () => {
+  const reactGridRef = useRef<SlickgridReactInstance | null>(null);
+  const [columns, setColumns] = useState<Column[]>([]);
+  const [options, setOptions] = useState<GridOption | undefined>(undefined);
+  const [dataset] = useState<any[]>(loadData(NB_ITEMS));
+  const [filteredDataset, setFilteredDataset] = useState<any[]>([]);
+  const [pageSize, setPageSize] = useState(50);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  /** 1️⃣ Define Grid */
+  useEffect(() => {
+    const cols: Column[] = [
       {
         id: 'title',
         name: 'Title',
@@ -46,35 +60,27 @@ const Example42: React.FC = () => {
         sortable: true,
         filterable: true,
         formatter: (_row, _cell, val) => `Task ${val}`,
-        params: { useFormatterOuputToFilter: true },
       },
       {
         id: 'description',
         name: 'Description',
         field: 'description',
-        filterable: true,
-        sortable: true,
         minWidth: 80,
+        sortable: true,
+        filterable: true,
       },
       {
         id: 'percentComplete',
         name: '% Complete',
         field: 'percentComplete',
-        minWidth: 120,
-        customTooltip: { position: 'center' },
-        sortable: true,
         type: 'number',
+        minWidth: 120,
+        sortable: true,
         formatter: Formatters.progressBar,
         filterable: true,
         filter: {
-          model: Filters.sliderRange,
-          maxValue: 100, // or you can use the options as well
-          operator: OperatorType.rangeInclusive, // defaults to inclusive
-          options: {
-            hideSliderNumbers: false, // you can hide/show the slider numbers on both side
-            min: 0,
-            step: 5,
-          } as SliderRangeOption,
+          model: Filters.slider,
+          operator: OperatorType.rangeInclusive,
         },
       },
       {
@@ -83,10 +89,8 @@ const Example42: React.FC = () => {
         field: 'start',
         formatter: Formatters.dateIso,
         sortable: true,
-        minWidth: 75,
-        width: 100,
-        exportWithFormatter: true,
         type: 'date',
+        minWidth: 100,
         filterable: true,
         filter: { model: Filters.compoundDate },
       },
@@ -96,36 +100,30 @@ const Example42: React.FC = () => {
         field: 'finish',
         formatter: Formatters.dateIso,
         sortable: true,
-        minWidth: 75,
-        width: 120,
-        exportWithFormatter: true,
         type: 'date',
+        minWidth: 100,
         filterable: true,
-        filter: {
-          model: Filters.dateRange,
-        },
+        filter: { model: Filters.dateRange },
       },
       {
         id: 'duration',
-        field: 'duration',
         name: 'Duration',
-        maxWidth: 90,
+        field: 'duration',
         type: 'number',
         sortable: true,
         filterable: true,
         filter: {
           model: Filters.input,
-          operator: OperatorType.rangeExclusive, // defaults to exclusive
+          operator: OperatorType.rangeExclusive,
         },
       },
       {
         id: 'completed',
         name: 'Completed',
         field: 'completed',
-        minWidth: 85,
-        maxWidth: 90,
         formatter: Formatters.checkmarkMaterial,
-        exportWithFormatter: true, // you can set this property in the column definition OR in the grid options, column def has priority over grid options
+        exportWithFormatter: true,
+        sortable: true,
         filterable: true,
         filter: {
           collection: [
@@ -134,125 +132,142 @@ const Example42: React.FC = () => {
             { value: false, label: 'False' },
           ],
           model: Filters.singleSelect,
-          options: { autoAdjustDropHeight: true } as MultipleSelectOption,
         },
       },
     ];
 
-    const gridOptions: GridOption = {
-      autoResize: {
-        container: '#demo-container',
-        bottomPadding: 20, // add a padding to include our custom pagination
-      },
-      enableExcelCopyBuffer: true,
+    const opts: GridOption = {
       enableFiltering: true,
-      customPaginationComponent: CustomPagerComponent, // load our Custom Pagination Component
-      enablePagination: true,
-      pagination: {
-        pageSize,
-      },
+      enableSorting: true,
+      showHeaderRow: true,
+      headerRowHeight: 35,
       rowHeight: 40,
+      enableAutoResize: true,
+      enablePagination: false, // disable SlickGrid internal pagination
+      explicitInitialization: true,
     };
 
-    setColumnDefinitions(columnDefinitions);
-    setGridOptions(gridOptions);
-  }
+    setColumns(cols);
+    setOptions(opts);
+  }, []);
 
-  function loadData(itemCount: number): any[] {
-    // mock a dataset
-    const tempDataset: any[] = [];
-    for (let i = 0, ln = itemCount; i < ln; i++) {
-      const randomDuration = randomBetween(0, 365);
-      const randomYear = randomBetween(new Date().getFullYear(), new Date().getFullYear() + 1);
-      const randomMonth = randomBetween(0, 12);
-      const randomDay = randomBetween(10, 28);
-      const randomPercent = randomBetween(0, 100);
+  /** 2️⃣ Init first page */
+  useEffect(() => {
+    const start = (currentPage - 1) * pageSize;
+    const end = start + pageSize;
+    setFilteredDataset(dataset.slice(start, end));
+  }, [dataset, currentPage, pageSize]);
 
-      tempDataset.push({
-        id: i,
-        title: 'Task ' + i,
-        description: i % 5 ? 'desc ' + i : null, // also add some random to test NULL field
-        duration: randomDuration,
-        percentComplete: randomPercent,
-        percentCompleteNumber: randomPercent,
-        start: i % 4 ? null : new Date(randomYear, randomMonth, randomDay), // provide a Date format
-        finish: new Date(randomYear, randomMonth, randomDay),
-        completed: randomPercent === 100 ? true : false,
+  /** 3️⃣ React Grid Ready */
+  function reactGridReady(reactGrid: SlickgridReactInstance) {
+    reactGridRef.current = reactGrid;
+    const gridStateService = reactGrid.gridStateService as any;
+
+    // ✅ Backward-compatible subscription
+    if (gridStateService?.eventHandler?.subscribe) {
+      gridStateService.eventHandler.subscribe('onFilterChanged', (_e: Event, _args: any) => {
+        console.log('Filter changed (legacy API)');
+        handleFilterChanged();
       });
+    } else if (gridStateService?.onGridStateChanged) {
+      // ✅ For newer versions (3.1+)
+      gridStateService.onGridStateChanged.subscribe((_e: Event, args: GridStateChange) => {
+        if (args.change?.type === 'filter') {
+          console.log('Filter changed:', args.gridState?.filters);
+          handleFilterChanged();
+        }
+      });
+    } else {
+      console.warn('⚠️ Could not attach filter listener — no known API found');
     }
-
-    return tempDataset;
   }
 
-  function pageSizeChanged(pageSize: number | string) {
-    setPageSize(+pageSize);
-    reactGridRef.current?.paginationService?.changeItemPerPage(+pageSize);
+  /** 4️⃣ Apply Filter Per Page */
+  function handleFilterChanged() {
+    const grid = reactGridRef.current?.slickGrid;
+    if (!grid) return;
+
+    const filters = grid
+      .getColumns()
+      .filter((col) => col.filter && col.filter.searchTerms?.length)
+      .reduce((acc, col) => {
+        acc[col.field as string] = col.filter?.searchTerms?.[0];
+        return acc;
+      }, {} as Record<string, any>);
+
+    const start = (currentPage - 1) * pageSize;
+    const end = start + pageSize;
+    const currentPageData = dataset.slice(start, end);
+
+    const filtered = currentPageData.filter((item) =>
+      Object.entries(filters).every(([key, term]) => {
+        const value = String(item[key] ?? '').toLowerCase();
+        return value.includes(String(term).toLowerCase());
+      })
+    );
+
+    setFilteredDataset(filtered);
   }
 
-  function toggleSubTitle() {
-    const newHideSubTitle = !hideSubTitle;
-    setHideSubTitle(newHideSubTitle);
-    const action = newHideSubTitle ? 'add' : 'remove';
-    document.querySelector('.subtitle')?.classList[action]('hidden');
-    reactGridRef.current?.resizerService.resizeGrid(0);
+  /** 5️⃣ Pagination */
+  function nextPage() {
+    if (currentPage * pageSize < dataset.length) {
+      setCurrentPage((p) => p + 1);
+    }
   }
 
-  return !gridOptions ? (
-    ''
+  function prevPage() {
+    if (currentPage > 1) {
+      setCurrentPage((p) => p - 1);
+    }
+  }
+
+  function pageSizeChanged(newSize: number | string) {
+    setPageSize(+newSize);
+    setCurrentPage(1);
+  }
+
+  const totalPages = Math.ceil(dataset.length / pageSize);
+
+  /** 6️⃣ Render */
+  return !options ? (
+    <div>Loading grid...</div>
   ) : (
-    <div className="demo42">
-      <div id="demo-container" className="container-fluid">
-        <h2>
-          Example 42: Custom Pagination
-          <span className="float-end font18">
-            see&nbsp;
-            <a
-              target="_blank"
-              href="https://github.com/ghiscoding/slickgrid-universal/blob/master/demos/react/src/examples/slickgrid/Example42.tsx"
-            >
-              <span className="mdi mdi-link-variant"></span> code
-            </a>
-          </span>
-          <button
-            className="ms-2 btn btn-outline-secondary btn-sm btn-icon"
-            type="button"
-            data-test="toggle-subtitle"
-            onClick={() => toggleSubTitle()}
-          >
-            <span className="mdi mdi-information-outline" title="Toggle example sub-title details"></span>
-          </button>
-        </h2>
+    <div id="demo-container" style={{ padding: '1rem' }}>
+      <h2>Example 42 – Per-Page Filtering (Custom Pagination)</h2>
 
-        <div className="subtitle">
-          You can create a Custom Pagination by passing a React Custom Component and it must <code>implements BasePaginationComponent</code>
-          . Any of the pagination controls could be moved anywhere on the page (for example we purposely moved the page size away from the
-          rest of the pagination elements).
-        </div>
+      <div style={{ marginBottom: 10 }}>
+        <span>
+          Page Size:{' '}
+          <input
+            type="number"
+            value={pageSize}
+            min={5}
+            style={{ width: 60 }}
+            onChange={(e) => pageSizeChanged(e.target.value)}
+          />
+        </span>
 
-        <div>
-          <span className="margin-15px">
-            Page Size&nbsp;
-            <input
-              type="text"
-              className="input is-small is-narrow"
-              data-test="page-size-input"
-              style={{ width: '55px' }}
-              value={pageSize}
-              onInput={($event) => pageSizeChanged(($event.target as HTMLInputElement).value)}
-            />
-          </span>
-        </div>
-
-        <SlickgridReact
-          gridId="grid42"
-          columns={columnDefinitions}
-          options={gridOptions}
-          dataset={dataset}
-          onReactGridCreated={($event) => reactGridReady($event.detail)}
-        />
+        <button style={{ marginLeft: 10 }} onClick={prevPage} disabled={currentPage === 1}>
+          Prev
+        </button>
+        <span style={{ margin: '0 10px' }}>
+          Page {currentPage} of {totalPages}
+        </span>
+        <button onClick={nextPage} disabled={currentPage === totalPages}>
+          Next
+        </button>
       </div>
+
+      <SlickgridReact
+        gridId="grid42"
+        columns={columns}
+        options={options}
+        dataset={filteredDataset}
+        onReactGridCreated={(e) => reactGridReady(e.detail)}
+      />
     </div>
   );
 };
 
-export default Example42;
+export default Example42_PerPageFilter;

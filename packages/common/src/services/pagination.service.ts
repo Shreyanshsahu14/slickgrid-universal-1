@@ -152,8 +152,29 @@ export class PaginationService {
       });
     }
 
-    // Subscribe to Filter Clear & Changed and go back to page 1 when that happen
-    this._subscriptions.push(this.pubSubService.subscribe(['onFilterChanged', 'onFilterCleared'], () => this.resetPagination()));
+    // Subscribe to Filter Clear & Changed and update pagination state only
+    this._subscriptions.push(this.pubSubService.subscribe(['onFilterChanged', 'onFilterCleared'], () => {
+      // Get filtered items
+      let filteredItems: any[] = [];
+      if (this.dataView && typeof this.dataView.getFilteredItems === 'function') {
+        filteredItems = this.dataView.getFilteredItems();
+      }
+      const filteredItemCount = filteredItems.length;
+      this._totalItems = filteredItemCount;
+      this._pageCount = Math.max(1, Math.ceil(filteredItemCount / (this._itemsPerPage || 1)));
+
+      // Reset pageNumber if it exceeds available pages
+      if (this._pageNumber > this._pageCount) {
+        this._pageNumber = 1;
+      }
+
+      // Recalculate dataFrom and dataTo
+      this.recalculateFromToIndexes();
+
+      // Refresh pagination UI
+      this.refreshPagination(false, true);
+      // Do NOT slice and setItems here; DataView handles paging internally
+    }));
 
     // when using Infinite Scroll (only), we also need to reset pagination when sorting
     if (backendServiceApi?.options?.infiniteScroll) {
@@ -171,7 +192,7 @@ export class PaginationService {
       );
     }
 
-    this.refreshPagination(false, false, true);
+  this.refreshPagination(false, false);
 
     // also keep reference to current pagination in case we need to rollback
     const pagination = this.getFullPagination();
@@ -321,68 +342,26 @@ export class PaginationService {
     return Promise.resolve(false);
   }
 
-  refreshPagination(isPageNumberReset = false, triggerChangedEvent = true, triggerInitializedEvent = false): void {
-    const previousPagination = { ...this.getFullPagination() };
+refreshPagination(isPageNumberReset = true, triggerChangedEvent = true): void {
+  const previousPagination = { ...this.getFullPagination() };
 
-    if (this._paginationOptions) {
-      const pagination = this._paginationOptions;
+  if (this._paginationOptions) {
+    const pagination = this._paginationOptions;
 
-      // set the number of items per page if not already set
-      if (!this._itemsPerPage) {
-        if (this._isLocalGrid) {
-          this._itemsPerPage = pagination.pageSize;
-        } else {
-          // prettier-ignore
-          this._itemsPerPage = +((this._backendServiceApi?.options?.paginationOptions?.first) ? this._backendServiceApi.options.paginationOptions.first : pagination.pageSize);
-        }
-      }
-
-      // if totalItems changed, we should always go back to the first page and recalculation the From-To indexes
-      if (isPageNumberReset || this._totalItems !== pagination.totalItems) {
-        if (isPageNumberReset) {
-          this._pageNumber = 1;
-          this.paginationOptions.pageNumber = 1;
-        } else if (!this._initialized && pagination.pageNumber && pagination.pageNumber > 1) {
-          this._pageNumber = pagination.pageNumber || 1;
-        }
-
-        // when page number is set to 1 then also reset the "offset" of backend service
-        if (this._pageNumber === 1 && this._backendServiceApi) {
-          this._backendServiceApi.service.resetPaginationOptions();
-        }
-      }
-
-      // calculate and refresh the multiple properties of the pagination UI
-      this._availablePageSizes = pagination.pageSizes || [];
-      if (!this._totalItems && pagination.totalItems) {
-        this._totalItems = pagination.totalItems;
-      }
-      this.recalculateFromToIndexes();
+    // Keep the current page number and page size
+    if (!isPageNumberReset) {
+      this._pageNumber = pagination.pageNumber || 1;
     }
-    this._pageCount = Math.ceil(this._totalItems / this._itemsPerPage);
-    this.sharedService.currentPagination = this.getCurrentPagination();
 
-    // publish the refresh event on anytime the pagination is refreshed or re-rendered (run every time)
-    // useful when binding a slick-pagination View
-    this.pubSubService.publish(`onPaginationRefreshed`, this.getFullPagination());
+    // Calculate the data range for the current page
+    this.recalculateFromToIndexes();
 
-    // publish a pagination change only when flag requires it (triggered by page or pageSize change, dataset length change by a filter or others)
+    // Publish pagination change events
     if (triggerChangedEvent && !dequal(previousPagination, this.getFullPagination())) {
       this.pubSubService.publish(`onPaginationChanged`, this.getFullPagination());
     }
-
-    // publish on the first pagination initialization (called by the "init()" method on first load)
-    if (triggerInitializedEvent && !dequal(previousPagination, this.getFullPagination())) {
-      this.pubSubService.publish(`onPaginationPresetsInitialized`, this.getFullPagination());
-    }
-    const pagination = this.getFullPagination();
-    this._previousPagination = {
-      pageNumber: pagination.pageNumber,
-      pageSize: pagination.pageSize,
-      pageSizes: pagination.pageSizes,
-      totalItems: this.totalItems,
-    };
   }
+}
 
   /** Reset the Pagination to first page and recalculate necessary numbers */
   resetPagination(triggerChangedEvent = true, scrollToTop = true): void {
@@ -391,7 +370,7 @@ export class PaginationService {
       this.dataView.setPagingOptions({ pageSize: this._itemsPerPage, pageNum: 0 });
     }
     this._cursorPageInfo = undefined;
-    this.refreshPagination(true, triggerChangedEvent);
+    this.refreshPagination(false, triggerChangedEvent);
     if (scrollToTop) {
       this.grid.scrollTo(0);
     }

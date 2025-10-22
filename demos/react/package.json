@@ -38,6 +38,7 @@
     "@slickgrid-universal/row-detail-view-plugin": "workspace:*",
     "@slickgrid-universal/rxjs-observable": "workspace:*",
     "@slickgrid-universal/text-export": "workspace:*",
+    "axios": "^1.12.2",
     "bootstrap": "catalog:",
     "dompurify": "catalog:",
     "i18next": "catalog:",
