@@ -10,112 +10,79 @@ import {
   GridStateChange,
 } from 'slickgrid-react';
 
-const NB_ITEMS = 5000;
+const TOTAL_ITEMS = 5000;
 
-/** Generate Random Data */
-function randomBetween(min: number, max: number): number {
-  return Math.floor(Math.random() * (max - min + 1) + min);
-}
-
-function loadData(itemCount: number): any[] {
-  const tempDataset: any[] = [];
-  for (let i = 0; i < itemCount; i++) {
-    const randomDuration = randomBetween(0, 365);
-    const randomPercent = randomBetween(0, 100);
-    const randomYear = new Date().getFullYear();
-    const randomMonth = randomBetween(0, 11);
-    const randomDay = randomBetween(1, 28);
-
-    tempDataset.push({
+/** Simulate backend data */
+function generateServerData() {
+  const data: any[] = [];
+  for (let i = 0; i < TOTAL_ITEMS; i++) {
+    const randomPercent = Math.floor(Math.random() * 100);
+    data.push({
       id: i,
-      title: 'Task ' + i,
-      description: i % 5 ? 'desc ' + i : '',
-      duration: randomDuration,
+      title: `Task ${i}`,
+      description: i % 5 ? `desc ${i}` : '',
       percentComplete: randomPercent,
-      start: new Date(randomYear, randomMonth, randomDay),
-      finish: new Date(randomYear, randomMonth, randomDay + 7),
+      start: new Date(2023, 0, (i % 28) + 1),
+      finish: new Date(2023, 0, ((i + 7) % 28) + 1),
+      duration: (i % 10) + 1,
       completed: randomPercent > 80,
     });
   }
-  return tempDataset;
+  return data;
+}
+const SERVER_DATA = generateServerData();
+
+/** Simulated server call returning 1 page (no filter logic) */
+let apiFetchCount = 0;
+
+async function fetchPageFromServer(page: number, size: number) {
+  apiFetchCount++;
+  const start = (page - 1) * size;
+  const end = start + size;
+
+  console.log(`📡 [API CALL #${apiFetchCount}] Fetching page ${page} (${start}-${end})`);
+
+  const pageData = SERVER_DATA.slice(start, end);
+
+  // simulate network latency
+  await new Promise((r) => setTimeout(r, 300));
+
+  return { content: pageData, total: SERVER_DATA.length, apiFetchCount };
 }
 
-const Example42_PerPageFilter: React.FC = () => {
+const Example42_PerPageLocalFilter: React.FC = () => {
   const reactGridRef = useRef<SlickgridReactInstance | null>(null);
   const [columns, setColumns] = useState<Column[]>([]);
   const [options, setOptions] = useState<GridOption | undefined>(undefined);
-  const [dataset] = useState<any[]>(loadData(NB_ITEMS));
+  const [rawPageData, setRawPageData] = useState<any[]>([]);
   const [filteredDataset, setFilteredDataset] = useState<any[]>([]);
   const [pageSize, setPageSize] = useState(50);
   const [currentPage, setCurrentPage] = useState(1);
+  const [filters, setFilters] = useState<Record<string, any>>({});
+  const [totalRecords, setTotalRecords] = useState(TOTAL_ITEMS);
+  const [loading, setLoading] = useState(false);
 
-  /** 1️⃣ Define Grid */
+  /** 1️⃣ Define columns + grid options */
   useEffect(() => {
     const cols: Column[] = [
       {
         id: 'title',
         name: 'Title',
         field: 'id',
-        minWidth: 100,
         sortable: true,
         filterable: true,
-        formatter: (_row, _cell, val) => `Task ${val}`,
+        formatter: (_r, _c, val) => `Task ${val}`,
       },
-      {
-        id: 'description',
-        name: 'Description',
-        field: 'description',
-        minWidth: 80,
-        sortable: true,
-        filterable: true,
-      },
+      { id: 'description', name: 'Description', field: 'description', filterable: true, sortable: true },
       {
         id: 'percentComplete',
         name: '% Complete',
         field: 'percentComplete',
         type: 'number',
-        minWidth: 120,
         sortable: true,
+        filterable: true,
         formatter: Formatters.progressBar,
-        filterable: true,
-        filter: {
-          model: Filters.slider,
-          operator: OperatorType.rangeInclusive,
-        },
-      },
-      {
-        id: 'start',
-        name: 'Start',
-        field: 'start',
-        formatter: Formatters.dateIso,
-        sortable: true,
-        type: 'date',
-        minWidth: 100,
-        filterable: true,
-        filter: { model: Filters.compoundDate },
-      },
-      {
-        id: 'finish',
-        name: 'Finish',
-        field: 'finish',
-        formatter: Formatters.dateIso,
-        sortable: true,
-        type: 'date',
-        minWidth: 100,
-        filterable: true,
-        filter: { model: Filters.dateRange },
-      },
-      {
-        id: 'duration',
-        name: 'Duration',
-        field: 'duration',
-        type: 'number',
-        sortable: true,
-        filterable: true,
-        filter: {
-          model: Filters.input,
-          operator: OperatorType.rangeExclusive,
-        },
+        filter: { model: Filters.slider, operator: OperatorType.rangeInclusive },
       },
       {
         id: 'completed',
@@ -123,8 +90,8 @@ const Example42_PerPageFilter: React.FC = () => {
         field: 'completed',
         formatter: Formatters.checkmarkMaterial,
         exportWithFormatter: true,
-        sortable: true,
         filterable: true,
+        sortable: true,
         filter: {
           collection: [
             { value: '', label: '' },
@@ -143,98 +110,78 @@ const Example42_PerPageFilter: React.FC = () => {
       headerRowHeight: 35,
       rowHeight: 40,
       enableAutoResize: true,
-      enablePagination: false, // disable SlickGrid internal pagination
       explicitInitialization: true,
+      enablePagination: false, // we'll manage pagination manually
     };
 
     setColumns(cols);
     setOptions(opts);
   }, []);
 
-  /** 2️⃣ Init first page */
+  /** 2️⃣ Fetch one page from server when page/pageSize changes */
   useEffect(() => {
-    const start = (currentPage - 1) * pageSize;
-    const end = start + pageSize;
-    setFilteredDataset(dataset.slice(start, end));
-  }, [dataset, currentPage, pageSize]);
-
-  /** 3️⃣ React Grid Ready */
-  function reactGridReady(reactGrid: SlickgridReactInstance) {
-    reactGridRef.current = reactGrid;
-    const gridStateService = reactGrid.gridStateService as any;
-
-    // ✅ Backward-compatible subscription
-    if (gridStateService?.eventHandler?.subscribe) {
-      gridStateService.eventHandler.subscribe('onFilterChanged', (_e: Event, _args: any) => {
-        console.log('Filter changed (legacy API)');
-        handleFilterChanged();
-      });
-    } else if (gridStateService?.onGridStateChanged) {
-      // ✅ For newer versions (3.1+)
-      gridStateService.onGridStateChanged.subscribe((_e: Event, args: GridStateChange) => {
-        if (args.change?.type === 'filter') {
-          console.log('Filter changed:', args.gridState?.filters);
-          handleFilterChanged();
-        }
-      });
-    } else {
-      console.warn('⚠️ Could not attach filter listener — no known API found');
+    async function loadPage() {
+      setLoading(true);
+      const { content, total } = await fetchPageFromServer(currentPage, pageSize);
+      setRawPageData(content);
+      setTotalRecords(total);
+      setLoading(false);
     }
-  }
+    loadPage();
+  }, [currentPage, pageSize]);
 
-  /** 4️⃣ Apply Filter Per Page */
-  function handleFilterChanged() {
-    const grid = reactGridRef.current?.slickGrid;
-    if (!grid) return;
+  /** 3️⃣ Apply filters locally (whenever filters or new data changes) */
+  useEffect(() => {
+    if (!rawPageData.length) return;
 
-    const filters = grid
-      .getColumns()
-      .filter((col) => col.filter && col.filter.searchTerms?.length)
-      .reduce((acc, col) => {
-        acc[col.field as string] = col.filter?.searchTerms?.[0];
-        return acc;
-      }, {} as Record<string, any>);
-
-    const start = (currentPage - 1) * pageSize;
-    const end = start + pageSize;
-    const currentPageData = dataset.slice(start, end);
-
-    const filtered = currentPageData.filter((item) =>
+    const filtered = rawPageData.filter((item) =>
       Object.entries(filters).every(([key, term]) => {
+        if (term === '' || term == null) return true;
         const value = String(item[key] ?? '').toLowerCase();
         return value.includes(String(term).toLowerCase());
       })
     );
 
     setFilteredDataset(filtered);
+  }, [rawPageData, filters]);
+
+  /** 4️⃣ Capture filter changes but don't fetch again */
+  function reactGridReady(reactGrid: SlickgridReactInstance) {
+    reactGridRef.current = reactGrid;
+    const gridStateService = reactGrid.gridStateService as any;
+
+    if (gridStateService?.onGridStateChanged) {
+      gridStateService.onGridStateChanged.subscribe((_e: Event, args: GridStateChange) => {
+        if (args.change?.type === 'filter') {
+          const newFilters: Record<string, any> = {};
+          for (const f of args.gridState?.filters || []) {
+            newFilters[f.columnId] = f.searchTerms?.[0];
+          }
+          setFilters(newFilters);
+        }
+      });
+    }
   }
 
-  /** 5️⃣ Pagination */
+  /** 5️⃣ Pagination controls */
+  const totalPages = Math.ceil(totalRecords / pageSize);
   function nextPage() {
-    if (currentPage * pageSize < dataset.length) {
-      setCurrentPage((p) => p + 1);
-    }
+    if (currentPage < totalPages) setCurrentPage((p) => p + 1);
   }
-
   function prevPage() {
-    if (currentPage > 1) {
-      setCurrentPage((p) => p - 1);
-    }
+    if (currentPage > 1) setCurrentPage((p) => p - 1);
   }
-
   function pageSizeChanged(newSize: number | string) {
     setPageSize(+newSize);
     setCurrentPage(1);
   }
-
-  const totalPages = Math.ceil(dataset.length / pageSize);
 
   /** 6️⃣ Render */
   return !options ? (
     <div>Loading grid...</div>
   ) : (
     <div id="demo-container" style={{ padding: '1rem' }}>
-      <h2>Example 42 – Per-Page Filtering (Custom Pagination)</h2>
+      <h2>Example 42 – Per-Page Fetch with Local Filtering</h2>
 
       <div style={{ marginBottom: 10 }}>
         <span>
@@ -252,12 +199,14 @@ const Example42_PerPageFilter: React.FC = () => {
           Prev
         </button>
         <span style={{ margin: '0 10px' }}>
-          Page {currentPage} of {totalPages}
+          Page {currentPage} of {totalPages} ({totalRecords} total)
         </span>
         <button onClick={nextPage} disabled={currentPage === totalPages}>
           Next
         </button>
       </div>
+
+      {loading && <div style={{ marginBottom: 10 }}>🔄 Fetching Page {currentPage}...</div>}
 
       <SlickgridReact
         gridId="grid42"
@@ -270,4 +219,4 @@ const Example42_PerPageFilter: React.FC = () => {
   );
 };
 
-export default Example42_PerPageFilter;
+export default Example42_PerPageLocalFilter;
